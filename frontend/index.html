@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>oHR — auto HR screener</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    max-width: 1100px;
+    margin: 48px auto;
+    padding: 0 20px;
+    color: #1a1a1a;
+    background: #fafafa;
+  }
+  #candidateView { max-width: 560px; margin: 0 auto; }
+  .recruiter-layout { display: flex; gap: 20px; align-items: flex-start; margin-top: 16px; }
+  .resume-panel { flex: 0 0 42%; max-height: 88vh; overflow-y: auto; position: sticky; top: 24px; }
+  .resume-viewer { margin-bottom: 4px; }
+  .resume-frame { width: 100%; height: 65vh; border: 1px solid #e2e2e2; border-radius: 8px; }
+  @media (prefers-color-scheme: dark) { .resume-frame { border-color: #333; background: #fff; } }
+  .resume-text-raw {
+    white-space: pre-wrap; font-family: ui-monospace, "SF Mono", monospace;
+    font-size: 12.5px; line-height: 1.6; max-height: 65vh; overflow-y: auto;
+    border: 1px solid #e2e2e2; border-radius: 8px; padding: 10px; margin: 0;
+  }
+  @media (prefers-color-scheme: dark) { .resume-text-raw { border-color: #333; color: #ccc; } }
+  .pdf-pages-wrap { max-height: 65vh; overflow-y: auto; border: 1px solid #e2e2e2; border-radius: 8px; padding: 8px; background: #fff; }
+  @media (prefers-color-scheme: dark) { .pdf-pages-wrap { border-color: #333; } }
+  .pdf-page { position: relative; margin-bottom: 10px; }
+  .pdf-page canvas { display: block; border-radius: 4px; }
+  .pdf-text-layer { position: absolute; top: 0; left: 0; overflow: hidden; line-height: 1; }
+  .pdf-text-layer span { position: absolute; white-space: pre; color: transparent; transform-origin: 0% 0%; }
+  .pdf-text-layer span.pdf-hl-high { background: rgba(214,69,69,0.45); }
+  .pdf-text-layer span.pdf-hl-medium { background: rgba(224,168,62,0.45); }
+  .pdf-text-layer span.pdf-hl-low { background: rgba(91,155,213,0.45); }
+  .recruiter-steps { flex: 1; min-width: 0; }
+  @media (max-width: 860px) { .recruiter-layout { flex-direction: column; } .resume-panel { flex: 1 1 auto; position: static; max-height: none; width: 100%; } }
+  @media (prefers-color-scheme: dark) {
+    body { color: #e8e8e8; background: #121212; }
+    input, textarea, .card { background: #1e1e1e !important; border-color: #333 !important; }
+  }
+  h1 { font-size: 22px; margin-bottom: 0; }
+  .tag { color: #888; font-size: 13px; margin-top: 2px; }
+  .tabs { display: flex; gap: 8px; margin-top: 20px; }
+  .tabBtn {
+    background: #eee; color: #1a1a1a; border: none; border-radius: 8px;
+    padding: 8px 16px; font-size: 13px; cursor: pointer;
+  }
+  .tabBtn.active { background: #1a1a1a; color: #fff; }
+  @media (prefers-color-scheme: dark) { .tabBtn { background: #262626; color: #e8e8e8; } .tabBtn.active { background: #e8e8e8; color: #121212; } }
+  .card {
+    background: #fff; border: 1px solid #e2e2e2; border-radius: 12px;
+    padding: 24px; margin-top: 16px;
+  }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: #888; margin: 0 0 14px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  input[type=text] {
+    width: 100%; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px;
+    font-size: 14px; margin-bottom: 16px;
+  }
+  input[type=text]:disabled, input[type=file]:disabled { opacity: 0.6; }
+  button {
+    background: #1a1a1a; color: #fff; border: none; border-radius: 8px;
+    padding: 10px 18px; font-size: 14px; cursor: pointer;
+  }
+  button.secondary { background: #eee; color: #1a1a1a; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .hidden { display: none !important; }
+  .center { text-align: center; }
+  .dial-score { font-size: 40px; font-weight: 700; }
+  .subscores { display: flex; gap: 12px; margin-top: 16px; }
+  .subscore { flex: 1; text-align: center; background: #f4f4f4; border-radius: 8px; padding: 10px; }
+  @media (prefers-color-scheme: dark) { .subscore { background: #262626; } }
+  .subscore .n { font-size: 20px; font-weight: 700; }
+  .subscore .l { font-size: 11px; color: #888; text-transform: uppercase; }
+  .flag {
+    border-left: 4px solid #5b9bd5; padding: 10px 14px; margin: 10px 0;
+    background: #f7f7f7; border-radius: 6px; font-size: 13px;
+  }
+  @media (prefers-color-scheme: dark) { .flag { background: #222; } }
+  .flag.high { border-color: #d64545; } .flag.medium { border-color: #e0a83e; } .flag.low { border-color: #5b9bd5; }
+  .flag strong { display: block; margin-bottom: 3px; }
+  .flag .meta { color: #888; font-size: 11px; margin-top: 4px; }
+  .verified-item {
+    font-size: 12px; color: #1e6b34; background: #eaf6ee; border-radius: 6px;
+    padding: 6px 10px; margin-bottom: 6px;
+  }
+  @media (prefers-color-scheme: dark) { .verified-item { background: #123420; color: #a8e0b8; } }
+  .qa-answer { margin: 6px 0; font-style: italic; color: #555; }
+  @media (prefers-color-scheme: dark) { .qa-answer { color: #aaa; } }
+  .qa-eval { font-size: 11px; color: #888; margin-top: 4px; }
+  .qa-eval.resolved { color: #3a9d5c; }
+  .qa-eval.unresolved, .qa-eval.strengthened { color: #d64545; }
+  .analyzing-banner { font-size: 12px; color: #888; margin-bottom: 10px; }
+  .loop-round { border: 1px solid #e2e2e2; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+  @media (prefers-color-scheme: dark) { .loop-round { border-color: #333; } }
+  .loop-round-head { font-size: 13px; margin-bottom: 6px; }
+  .loop-status { font-size: 11px; color: #888; margin-left: 8px; }
+  .loop-flag { display: inline-block; font-size: 11px; padding: 2px 6px; border-radius: 4px; margin: 2px 4px 2px 0; background: #f4f4f4; }
+  @media (prefers-color-scheme: dark) { .loop-flag { background: #262626; } }
+  .loop-flag.high { background: #f4c6c6; } .loop-flag.medium { background: #f4e2b8; } .loop-flag.low { background: #cfe0f0; }
+  @media (prefers-color-scheme: dark) {
+    .loop-flag.high { background: #5a2a2a; color: #f2caca; }
+    .loop-flag.medium { background: #5a4a20; color: #f0dfa8; }
+    .loop-flag.low { background: #22415e; color: #bcd6ec; }
+  }
+  .rec-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+  .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #d64545; display: none; }
+  .rec-dot.on { display: inline-block; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+  #status { font-size: 13px; color: #888; margin-top: 10px; }
+  .qtag { font-size: 12px; color: #888; margin-bottom: 6px; }
+  .qtext { font-size: 15px; font-weight: 600; margin-bottom: 14px; }
+  a.export { font-size: 13px; }
+  .decision-banner { text-align: center; padding: 20px; border-radius: 10px; font-size: 17px; font-weight: 600; }
+  .decision-banner.approved { background: #e6f4ea; color: #1e6b34; }
+  .decision-banner.under_review { background: #eef1f4; color: #445; }
+  @media (prefers-color-scheme: dark) {
+    .decision-banner.approved { background: #123420; color: #7fd99a; }
+    .decision-banner.under_review { background: #262c33; color: #b7c0cc; }
+  }
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+    display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 20px;
+  }
+  .modal-box { background: #fff; border-radius: 12px; padding: 28px; max-width: 480px; width: 100%; }
+  @media (prefers-color-scheme: dark) { .modal-box { background: #1e1e1e; } }
+  .modal-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+
+<h1>oHR</h1>
+<div class="tag">"oh HR" — auto resume screener. Uploads stay local.</div>
+
+<div class="tabs">
+  <button class="tabBtn active" id="tabCandidateBtn">Candidate</button>
+  <button class="tabBtn" id="tabRecruiterBtn">Recruiter</button>
+</div>
+
+<!-- ============ CANDIDATE VIEW ============ -->
+<div id="candidateView">
+  <div class="card" id="uploadCard">
+    <label for="jobTitle">Job title you're applying for</label>
+    <input type="text" id="jobTitle" placeholder="e.g. Senior Product Manager" />
+    <label for="resumeFile">Resume (PDF or TXT)</label>
+    <input type="file" id="resumeFile" accept=".pdf,.txt" />
+    <div id="status"></div>
+  </div>
+
+  <div class="card hidden" id="interviewPromptCard">
+    <p style="font-size:14px;margin-bottom:14px">Your resume has been reviewed. To finish your application, complete a short mandatory interview.</p>
+    <button id="startInterviewBtn">🎙 Interview with oHR</button>
+  </div>
+
+  <div class="card hidden" id="decisionCard"></div>
+</div>
+
+<!-- ============ RECRUITER VIEW ============ -->
+<div id="recruiterView" class="hidden">
+  <div class="recruiter-layout">
+    <div class="card resume-panel hidden" id="rResumeCard"></div>
+    <div class="recruiter-steps">
+      <div class="card hidden" id="rLoopCard"></div>
+      <div class="card hidden" id="rInitialCard"></div>
+      <div class="card hidden" id="rQuestionsCard"></div>
+      <div class="card hidden" id="rAnswersCard"></div>
+      <div class="card hidden" id="rFinalCard"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MANDATORY INTERVIEW MODAL ============ -->
+<div id="interviewModalOverlay" class="modal-overlay hidden">
+  <div class="modal-box" id="interviewCard"></div>
+</div>
+
+<script>
+if (typeof pdfjsLib !== "undefined") {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js";
+}
+
+let sessionId = null;
+let currentQuestions = [];
+let currentIndex = 0;
+let audioBlobs = {};
+let recorderState = null;
+let analysisTriggered = false;
+let pdfPages = []; // [{ spans: [span, ...] }] per page, for highlight matching
+
+const $ = (id) => document.getElementById(id);
+
+function scoreColor(score) {
+  if (score >= 8) return "#3a9d5c";
+  if (score >= 6) return "#5b9bd5";
+  if (score >= 4) return "#e0a83e";
+  return "#d64545";
+}
+
+function escapeHtml(s) {
+  return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+async function safeJson(res) {
+  try {
+    return await res.json();
+  } catch (e) {
+    return { error: `server returned an unreadable response (HTTP ${res.status}). Try again.` };
+  }
+}
+
+// --- Resume panel: real PDF rendering with a text layer we can highlight ---
+// (native <iframe> PDF viewers can't be highlighted — no way to inject HTML
+// into them — so this renders each page to canvas via PDF.js and builds a
+// positioned text layer on top, which we can color per matched flag.)
+function initResumePanel(file) {
+  const card = $("rResumeCard");
+  card.classList.remove("hidden");
+  const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+  card.innerHTML = `
+    <h2>Resume (as uploaded)</h2>
+    <div id="verifiedSummaryWrap"></div>
+    <div class="resume-viewer" id="resumeViewerWrap"><div style="font-size:12px;color:#888">Loading…</div></div>
+    <div id="flaggedSectionsWrap"></div>
+  `;
+  pdfPages = [];
+  if (isPdf && typeof pdfjsLib !== "undefined") {
+    renderPdfWithTextLayer(file).catch(() => renderPdfFallback(file));
+  } else if (isPdf) {
+    renderPdfFallback(file);
+  } else {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const wrap = $("resumeViewerWrap");
+      if (wrap) wrap.innerHTML = `<pre class="resume-text-raw">${escapeHtml(reader.result)}</pre>`;
+    };
+    reader.readAsText(file);
+  }
+  renderFlaggedSections([], true);
+  renderVerifiedSummary([]);
+}
+
+function renderPdfFallback(file) {
+  const url = URL.createObjectURL(file);
+  const wrap = $("resumeViewerWrap");
+  if (wrap) wrap.innerHTML = `<iframe src="${url}" class="resume-frame"></iframe>`;
+}
+
+async function renderPdfWithTextLayer(file) {
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const wrap = $("resumeViewerWrap");
+  wrap.innerHTML = "";
+  wrap.classList.add("pdf-pages-wrap");
+  // fit each page to the actual container width instead of a fixed scale —
+  // a fixed scale renders wider than the panel on anything but a wide screen
+  const availableWidth = Math.max(200, wrap.clientWidth - 16); // minus pdf-pages-wrap padding
+
+  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+    const page = await pdf.getPage(pageNum);
+    const unscaledViewport = page.getViewport({ scale: 1 });
+    const fitScale = availableWidth / unscaledViewport.width;
+    const viewport = page.getViewport({ scale: fitScale });
+
+    const pageDiv = document.createElement("div");
+    pageDiv.className = "pdf-page";
+    pageDiv.style.width = viewport.width + "px";
+    pageDiv.style.height = viewport.height + "px";
+
+    const canvas = document.createElement("canvas");
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    const ctx = canvas.getContext("2d");
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    pageDiv.appendChild(canvas);
+
+    const textLayerDiv = document.createElement("div");
+    textLayerDiv.className = "pdf-text-layer";
+    textLayerDiv.style.width = viewport.width + "px";
+    textLayerDiv.style.height = viewport.height + "px";
+    textLayerDiv.style.setProperty("--scale-factor", viewport.scale);
+    pageDiv.appendChild(textLayerDiv);
+
+    const textContent = await page.getTextContent();
+    const task = pdfjsLib.renderTextLayer({
+      textContentSource: textContent,
+      container: textLayerDiv,
+      viewport: viewport,
+    });
+    await task.promise;
+
+    const spans = Array.from(textLayerDiv.querySelectorAll("span"));
+    pdfPages.push({ spans });
+    wrap.appendChild(pageDiv);
+  }
+}
+
+// Finds each flag's verbatim claim text in the rendered PDF text layer and
+// colors the covering spans by severity — a real highlight on the actual PDF.
+function highlightPdfFlags(flags) {
+  pdfPages.forEach(p => p.spans.forEach(s => s.classList.remove("pdf-hl-high", "pdf-hl-medium", "pdf-hl-low")));
+  if (!flags || !flags.length || !pdfPages.length) return;
+  pdfPages.forEach(p => {
+    let concat = "";
+    const offsets = [];
+    p.spans.forEach(s => {
+      const t = s.textContent || "";
+      offsets.push({ start: concat.length, end: concat.length + t.length, span: s });
+      concat += t;
+    });
+    flags.forEach(f => {
+      const claim = (f.claim || "").trim();
+      if (claim.length < 4) return;
+      const idx = concat.indexOf(claim);
+      if (idx === -1) return;
+      const endIdx = idx + claim.length;
+      offsets.forEach(o => {
+        if (o.end > idx && o.start < endIdx) {
+          o.span.classList.add(`pdf-hl-${f.severity || "low"}`);
+        }
+      });
+    });
+  });
+}
+
+// Companion list under the resume — same info as the in-PDF highlights, but
+// readable as text (and works even when a claim can't be located in the PDF).
+function renderFlaggedSections(flags, analyzing) {
+  const wrap = $("flaggedSectionsWrap");
+  if (!wrap) return;
+  const banner = analyzing
+    ? `<div class="analyzing-banner">⏳ Analysis in progress…</div>`
+    : `<h3 style="font-size:13px;margin:14px 0 8px">Flagged sections</h3>`;
+  let list = "";
+  if (flags && flags.length) {
+    list = flags.map(f => `
+      <div class="flag ${f.severity || 'low'}">
+        <strong>[${(f.area || '').toUpperCase()}]</strong> "${escapeHtml(f.claim || '')}"
+        <div class="meta">${f.concern || ''}</div>
+      </div>`).join("");
+  } else if (!analyzing) {
+    list = "<p style='color:#888;font-size:13px'>No flags raised.</p>";
+  }
+  wrap.innerHTML = banner + list;
+  highlightPdfFlags(analyzing ? [] : flags);
+}
+
+// Positive/verified findings, shown at the top of the resume panel.
+function renderVerifiedSummary(positives) {
+  const wrap = $("verifiedSummaryWrap");
+  if (!wrap) return;
+  if (!positives || !positives.length) { wrap.innerHTML = ""; return; }
+  wrap.innerHTML = `
+    <h3 style="font-size:13px;margin:0 0 8px">✓ Verified / consistent</h3>
+    ${positives.map(p => `<div class="verified-item"><strong>[${(p.area || '').toUpperCase()}]</strong> ${p.note || ''}</div>`).join("")}
+  `;
+}
+
+function renderFlags(flags) {
+  if (!flags || !flags.length) return "<p style='color:#888;font-size:13px'>No flags raised.</p>";
+  return flags.map(f => `
+    <div class="flag ${f.severity || 'low'}">
+      <strong>[${(f.area || '').toUpperCase()}] ${f.claim || ''}</strong>
+      ${f.concern || ''}
+      <div class="meta">confidence: ${f.confidence || '—'} ${f.status ? '· ' + f.status : ''} ${f.resolution ? '· ' + f.resolution : ''}</div>
+    </div>`).join("");
+}
+
+// --- Tabs ---
+$("tabCandidateBtn").addEventListener("click", () => switchTab("candidate"));
+$("tabRecruiterBtn").addEventListener("click", () => switchTab("recruiter"));
+function switchTab(tab) {
+  $("candidateView").classList.toggle("hidden", tab !== "candidate");
+  $("recruiterView").classList.toggle("hidden", tab !== "recruiter");
+  $("tabCandidateBtn").classList.toggle("active", tab === "candidate");
+  $("tabRecruiterBtn").classList.toggle("active", tab === "recruiter");
+}
+
+// --- Auto-trigger analysis once both fields are filled AND the user has paused ---
+let autoTriggerTimer = null;
+function maybeAutoAnalyze() {
+  clearTimeout(autoTriggerTimer);
+  if (analysisTriggered) return;
+  autoTriggerTimer = setTimeout(() => {
+    const jobTitle = $("jobTitle").value.trim();
+    const file = $("resumeFile").files[0];
+    if (jobTitle && file && !analysisTriggered) {
+      analysisTriggered = true;
+      $("jobTitle").disabled = true;
+      $("resumeFile").disabled = true;
+      startAnalysis(jobTitle, file);
+    }
+  }, 1200);
+}
+$("jobTitle").addEventListener("input", maybeAutoAnalyze);
+$("resumeFile").addEventListener("change", maybeAutoAnalyze);
+$("resumeFile").addEventListener("change", () => {
+  const file = $("resumeFile").files[0];
+  if (file) initResumePanel(file);
+});
+
+function analysisError(msg) {
+  $("status").textContent = "Error: " + msg;
+  analysisTriggered = false;
+  $("jobTitle").disabled = false;
+  $("resumeFile").disabled = false;
+}
+
+// Two real network calls, not one — so the recruiter gets a genuine
+// checkpoint (loop rounds + flags visible) before scoring even starts.
+async function startAnalysis(jobTitle, file) {
+  $("status").textContent = "Running Title, Content, Credentials checks in parallel…";
+  const reconcileForm = new FormData();
+  reconcileForm.append("job_title", jobTitle);
+  reconcileForm.append("resume", file);
+
+  let data;
+  try {
+    const res = await fetch("/api/reconcile", { method: "POST", body: reconcileForm });
+    data = await safeJson(res);
+  } catch (e) {
+    return analysisError(e.message);
+  }
+  if (data.error) return analysisError(data.error);
+
+  sessionId = data.session_id;
+  renderRecruiterLoop(data.reconciliation_history);
+  renderFlaggedSections(data.flags, true);
+  renderVerifiedSummary(data.positives);
+  $("status").textContent = "Scoring, and preparing your interview questions…";
+
+  const scoreForm = new FormData();
+  scoreForm.append("session_id", sessionId);
+  let scoreData;
+  try {
+    const res2 = await fetch("/api/score", { method: "POST", body: scoreForm });
+    scoreData = await safeJson(res2);
+  } catch (e) {
+    return analysisError(e.message);
+  }
+  if (scoreData.error) return analysisError(scoreData.error);
+
+  renderRecruiterInitial({
+    overall_score: scoreData.overall_score,
+    summary: scoreData.summary,
+    specialists: data.specialists,
+    flags: data.flags,
+  });
+  renderFlaggedSections(data.flags, false);
+  renderRecruiterQuestions(scoreData.questions);
+
+  // The interview is mandatory — always show the prompt, never skip to a decision.
+  currentQuestions = scoreData.questions;
+  $("status").textContent = "";
+  $("interviewPromptCard").classList.remove("hidden");
+}
+
+$("startInterviewBtn").addEventListener("click", () => startQuickInterview(currentQuestions));
+
+// --- Recruiter view: step 1, the reconciliation LOOP itself, round by round ---
+function renderRecruiterLoop(history) {
+  const card = $("rLoopCard");
+  if (!history || !history.length) { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  const rounds = history.map(h => {
+    const label = h.round === 0 ? "Round 0 — initial (3 specialists, parallel, no cross-visibility)" : `Round ${h.round} — reconciliation`;
+    let statusText = "";
+    if (h.changed === true) statusText = "flags changed → looping again";
+    else if (h.changed === false) statusText = "no change → converged, loop exits";
+    const flagsList = (h.flags || []).map(f =>
+      `<span class="loop-flag ${f.severity || 'low'}">[${(f.area || '').toUpperCase()}] ${f.severity || '—'}/${f.confidence || '—'}${f.status === 'resolved_by_context' ? ' · resolved' : ''}</span>`
+    ).join(" ");
+    return `<div class="loop-round">
+      <div class="loop-round-head"><strong>${label}</strong>${statusText ? `<span class="loop-status">${statusText}</span>` : ''}</div>
+      <div class="loop-flags">${flagsList || '<span style="color:#888;font-size:12px">no flags</span>'}</div>
+    </div>`;
+  }).join("");
+  card.innerHTML = `
+    <h2>1. Reconciliation loop</h2>
+    <div style="font-size:12px;color:#888;margin-bottom:10px">Each round cross-checks every flag against every other flag in the set. The code — not the model — diffs the before/after flags to decide whether to run another round.</div>
+    ${rounds}
+  `;
+}
+
+// --- Recruiter view: step 2, resume analysis (score after the loop) ---
+function renderRecruiterInitial(data) {
+  const card = $("rInitialCard");
+  card.classList.remove("hidden");
+  const color = scoreColor(data.overall_score);
+  card.innerHTML = `
+    <h2>2. Resume analysis</h2>
+    <div class="center">
+      <div class="dial-score" style="color:${color}">${data.overall_score} / 10</div>
+      <div style="color:#888;font-size:13px">${data.summary || ''}</div>
+    </div>
+    <div class="subscores">
+      <div class="subscore"><div class="n">${data.specialists.title.score}</div><div class="l">Title</div></div>
+      <div class="subscore"><div class="n">${data.specialists.content.score}</div><div class="l">Content</div></div>
+      <div class="subscore"><div class="n">${data.specialists.credentials.score}</div><div class="l">Credentials</div></div>
+    </div>
+    <h3 style="margin-top:20px;font-size:14px">Flags (post-reconciliation)</h3>
+    ${renderFlags(data.flags)}
+  `;
+}
+
+// --- Recruiter view: step 3, mandatory interview questions ---
+function renderRecruiterQuestions(questions) {
+  const card = $("rQuestionsCard");
+  card.classList.remove("hidden");
+  card.innerHTML = `
+    <h2>3. Interview with oHR — questions asked</h2>
+    ${questions.map((q, i) => `<div class="flag low"><strong>Q${i + 1}</strong>${q}</div>`).join("")}
+  `;
+}
+
+// --- Recruiter view: step 4, transcript + per-answer evaluation ---
+function renderRecruiterAnswers(data) {
+  const card = $("rAnswersCard");
+  card.classList.remove("hidden");
+  const qaHtml = (data.qa_pairs || []).map((p, i) => {
+    const related = (data.flags || []).filter(f => f.question_index === i);
+    const evalHtml = related.length
+      ? related.map(f => `<div class="qa-eval ${f.resolution || ''}">Evaluation: <strong>${f.resolution || 'unresolved'}</strong>${f.reasoning ? ' — ' + f.reasoning : ''}</div>`).join("")
+      : `<div class="qa-eval">Not tied to a specific flag</div>`;
+    return `<div class="flag low">
+      <strong>Q${i + 1}. ${p.question}</strong>
+      <div class="qa-answer">"${escapeHtml(p.answer) || '(no answer)'}"</div>
+      ${evalHtml}
+    </div>`;
+  }).join("");
+  card.innerHTML = `
+    <h2>4. Candidate answers — transcript + evaluation</h2>
+    ${qaHtml}
+  `;
+}
+
+function renderRecruiterFinal(data, previousScore) {
+  const card = $("rFinalCard");
+  card.classList.remove("hidden");
+  const color = scoreColor(data.overall_score);
+  const before = previousScore !== null && previousScore !== undefined
+    ? `<div style="font-size:13px;color:#888">Before: ${previousScore} / 10</div>` : "";
+  card.innerHTML = `
+    <h2>5. Final score</h2>
+    <div class="center">
+      ${before}
+      <div class="dial-score" style="color:${color}">${data.overall_score} / 10</div>
+      <div style="color:#888;font-size:13px">${data.summary || ''}</div>
+    </div>
+    <h3 style="margin-top:20px;font-size:14px">Flags</h3>
+    ${renderFlags(data.flags)}
+    <div style="margin-top:14px;font-size:13px;font-weight:600">Decision: ${data.decision === 'approved' ? '✅ Approved' : '🕓 Under review'}</div>
+    <a class="export" href="/api/report/${data.session_id}/export" target="_blank">Publish report →</a>
+  `;
+}
+
+// --- Candidate view: mandatory interview modal, one question at a time, audio-first ---
+function startQuickInterview(questions) {
+  currentQuestions = questions;
+  currentIndex = 0;
+  audioBlobs = {};
+  $("interviewPromptCard").classList.add("hidden");
+  $("interviewModalOverlay").classList.remove("hidden");
+  renderQuestion();
+}
+
+function renderQuestion() {
+  const card = $("interviewCard");
+  const i = currentIndex;
+  card.innerHTML = `
+    <div class="modal-title">Interview with oHR</div>
+    <div class="qtag">Question ${i + 1} of ${currentQuestions.length}</div>
+    <div class="qtext">${currentQuestions[i]}</div>
+    <div class="rec-row">
+      <button type="button" id="recBtn">🎙 Record answer</button>
+      <span class="rec-dot" id="recDot"></span>
+      <span id="recLabel" style="font-size:12px;color:#888"></span>
+    </div>
+    <div id="fallback" style="margin-top:10px"></div>
+  `;
+  $("recBtn").addEventListener("click", toggleRecord);
+}
+
+async function toggleRecord() {
+  const btn = $("recBtn");
+  const dot = $("recDot");
+  const label = $("recLabel");
+  if (recorderState && recorderState.recorder.state === "recording") {
+    recorderState.recorder.stop();
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const recorder = new MediaRecorder(stream);
+    const chunks = [];
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    recorder.onstop = () => {
+      audioBlobs[currentIndex] = new Blob(chunks, { type: "audio/webm" });
+      stream.getTracks().forEach(t => t.stop());
+      label.textContent = "captured ✓ — advancing…";
+      dot.classList.remove("on");
+      btn.disabled = true;
+      setTimeout(advanceInterview, 700);
+    };
+    recorder.start();
+    recorderState = { recorder, chunks };
+    btn.textContent = "⏹ Stop";
+    dot.classList.add("on");
+    label.textContent = "recording…";
+  } catch (e) {
+    $("fallback").innerHTML = `
+      <div style="font-size:12px;color:#888">Mic unavailable (${e.message}). <a href="#" id="typeInstead">Type an answer instead</a></div>`;
+    $("typeInstead").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      $("fallback").innerHTML = `<input type="text" id="fallbackText" placeholder="Type your answer" />
+        <button type="button" id="fallbackSubmit" style="margin-top:8px">Continue</button>`;
+      $("fallbackSubmit").addEventListener("click", () => {
+        audioBlobs[currentIndex] = { text: $("fallbackText").value || "" };
+        advanceInterview();
+      });
+    });
+  }
+}
+
+function advanceInterview() {
+  recorderState = null;
+  if (currentIndex + 1 < currentQuestions.length) {
+    currentIndex += 1;
+    renderQuestion();
+  } else {
+    $("interviewCard").innerHTML = `<div class="modal-title">Interview with oHR</div><div style="font-size:13px;color:#888">Finalizing your application…</div>`;
+    submitAnswers();
+  }
+}
+
+async function submitAnswers() {
+  const form = new FormData();
+  form.append("session_id", sessionId);
+  currentQuestions.forEach((_, i) => {
+    const b = audioBlobs[i];
+    if (b instanceof Blob) {
+      form.append(`answer_audio_${i}`, b, `answer_${i}.webm`);
+    } else if (b && b.text !== undefined) {
+      form.append(`answer_text_${i}`, b.text);
+    } else {
+      form.append(`answer_text_${i}`, "");
+    }
+  });
+  const res = await fetch("/api/answer", { method: "POST", body: form });
+  const data = await safeJson(res);
+  if (data.error) {
+    $("interviewCard").innerHTML = `<div class="modal-title">Interview with oHR</div><div style="font-size:13px;color:#888">Error: ${data.error}</div>`;
+    return;
+  }
+  $("interviewModalOverlay").classList.add("hidden");
+  showDecision(data.decision, data.decision_message);
+  renderRecruiterAnswers(data);
+  renderRecruiterFinal(data, data.previous_score);
+  renderFlaggedSections(data.flags, false);
+}
+
+// --- Candidate view: final decision only, no scores/flags ---
+function showDecision(decision, message) {
+  const card = $("decisionCard");
+  card.classList.remove("hidden");
+  card.innerHTML = `<div class="decision-banner ${decision}">${message}</div>`;
+}
+</script>
+</body>
+</html>

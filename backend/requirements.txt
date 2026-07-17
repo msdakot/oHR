@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+python-multipart
+anthropic
+faster-whisper
+pypdf
+python-dotenv
+json_repair
